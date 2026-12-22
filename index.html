@@ -55,6 +55,7 @@
       margin-top: 15px;
       border-radius: 8px;
       overflow-wrap: anywhere;
+      white-space: pre-line;
     }
 
     #lista {
@@ -63,6 +64,7 @@
       padding: 15px;
       border-radius: 8px;
       overflow-wrap: anywhere;
+      white-space: pre-line;
     }
   </style>
 </head>
@@ -104,7 +106,41 @@
     let activo = false;
     let codigos = [];
     let codigosEnviados = new Set();
+    let contextoAudio = null;
 
+    // PITIDO CORTO DE CONFIRMACIÓN
+    function pitido() {
+      if (!contextoAudio) return;
+
+      try {
+        const oscilador = contextoAudio.createOscillator();
+        const volumen = contextoAudio.createGain();
+
+        oscilador.connect(volumen);
+        volumen.connect(contextoAudio.destination);
+
+        oscilador.type = "sine";
+        oscilador.frequency.value = 1800;
+
+        volumen.gain.setValueAtTime(
+          0.15,
+          contextoAudio.currentTime
+        );
+
+        volumen.gain.exponentialRampToValueAtTime(
+          0.001,
+          contextoAudio.currentTime + 0.12
+        );
+
+        oscilador.start();
+        oscilador.stop(contextoAudio.currentTime + 0.12);
+
+      } catch (error) {
+        console.log("Error de sonido:", error);
+      }
+    }
+
+    // INICIAR CÁMARA
     async function iniciar() {
       const estanteria = document
         .getElementById("estanteria")
@@ -120,6 +156,19 @@
       }
 
       if (activo) return;
+
+      // Activar audio mediante la pulsación del usuario
+      try {
+        contextoAudio = new (
+          window.AudioContext ||
+          window.webkitAudioContext
+        )();
+
+        await contextoAudio.resume();
+
+      } catch (error) {
+        console.log("Audio no disponible:", error);
+      }
 
       escaner = new Html5Qrcode("lector");
 
@@ -157,9 +206,11 @@
       }
     }
 
+    // REGISTRAR CADA CÓDIGO
     async function codigoLeido(codigo) {
       if (codigosEnviados.has(codigo)) return;
 
+      // Evitar lecturas repetidas
       codigosEnviados.add(codigo);
       codigos.push(codigo);
 
@@ -169,7 +220,8 @@
         }).join("\n");
 
       document.getElementById("resultado").innerText =
-        "Enviando código " + codigo + " a Google Sheets...";
+        "Enviando código " + codigo +
+        " a Google Sheets...";
 
       const estanteria = document
         .getElementById("estanteria")
@@ -192,23 +244,32 @@
           body: datos
         });
 
+        // PITIDO TRAS ENVIAR EL REGISTRO
+        pitido();
+
         document.getElementById("resultado").innerText =
           "Código enviado: " + codigo +
-          "\nLa respuesta de Google Sheets no se puede verificar desde el navegador.";
+          "\nEstantería: " + estanteria +
+          "\nPitido de confirmación.";
 
       } catch (error) {
         document.getElementById("resultado").innerText =
           "Error al enviar el código: " + codigo +
           "\n" + error.message;
+
+        // Permitir reintentar si falla el envío
+        codigosEnviados.delete(codigo);
       }
     }
 
+    // DETENER CÁMARA
     async function detener() {
       if (!escaner || !activo) return;
 
       try {
         await escaner.stop();
         escaner.clear();
+
       } catch (error) {
         console.log(error);
       }
