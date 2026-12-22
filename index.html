@@ -1,0 +1,173 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guanxe - Escáner de paquetes</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f3f5;
+      padding: 15px;
+      text-align: center;
+    }
+
+    h2 {
+      color: #174ea6;
+    }
+
+    input, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 15px;
+      margin: 8px 0;
+      font-size: 18px;
+      border-radius: 8px;
+    }
+
+    input {
+      border: 1px solid #ccc;
+    }
+
+    button {
+      border: none;
+      background: #174ea6;
+      color: white;
+      font-weight: bold;
+    }
+
+    #detener {
+      background: #b3261e;
+    }
+
+    #lector {
+      width: 100%;
+      margin-top: 15px;
+    }
+
+    #resultado {
+      background: white;
+      padding: 15px;
+      margin-top: 15px;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+
+    #lista {
+      text-align: left;
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h2>GUANXE - ESCÁNER</h2>
+
+  <input id="estanteria"
+    placeholder="Estantería de destino (ej. A3)">
+
+  <button onclick="iniciar()">ABRIR CÁMARA</button>
+
+  <button id="detener" onclick="detener()">
+    DETENER CÁMARA
+  </button>
+
+  <div id="lector"></div>
+
+  <div id="resultado">
+    Esperando escaneo...
+  </div>
+
+  <h3>Paquetes escaneados</h3>
+
+  <div id="lista">
+    Ningún paquete escaneado.
+  </div>
+
+  <script>
+    let escaner = null;
+    let activo = false;
+    let codigos = [];
+
+    function iniciar() {
+      const estanteria = document
+        .getElementById("estanteria")
+        .value.trim();
+
+      if (!estanteria) {
+        alert("Introduce primero la estantería.");
+        return;
+      }
+
+      if (activo) return;
+
+      escaner = new Html5Qrcode("lector");
+
+      const formatos = [
+        Html5QrcodeSupportedFormats.QR_CODE,
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.ITF,
+        Html5QrcodeSupportedFormats.CODABAR
+      ];
+
+      escaner.start(
+        { facingMode: "environment" },
+        {
+          fps: 10,
+          qrbox: { width: 280, height: 150 },
+          formatsToSupport: formatos
+        },
+        codigoLeido,
+        function() {}
+      ).then(function() {
+        activo = true;
+        document.getElementById("resultado").innerText =
+          "Cámara activa. Escanea un paquete.";
+      }).catch(function(error) {
+        document.getElementById("resultado").innerText =
+          "Error al abrir la cámara: " + error;
+      });
+    }
+
+    function codigoLeido(codigo) {
+      if (codigos.includes(codigo)) return;
+
+      codigos.push(codigo);
+
+      document.getElementById("resultado").innerText =
+        "Código leído: " + codigo;
+
+      document.getElementById("lista").innerHTML =
+        codigos.map(function(c, i) {
+          return (i + 1) + ". " + c;
+        }).join("<br>");
+    }
+
+    function detener() {
+      if (!escaner || !activo) return;
+
+      escaner.stop().then(function() {
+        escaner.clear();
+        activo = false;
+
+        document.getElementById("resultado").innerText =
+          "Cámara detenida.";
+      });
+    }
+  </script>
+
+</body>
+</html>
