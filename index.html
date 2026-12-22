@@ -108,32 +108,41 @@
     let codigosEnviados = new Set();
     let contextoAudio = null;
 
-    // PITIDO CORTO DE CONFIRMACIÓN
+    // PITIDO CORTO
     function pitido() {
-      if (!contextoAudio) return;
-
       try {
+        if (!contextoAudio) {
+          contextoAudio = new (
+            window.AudioContext ||
+            window.webkitAudioContext
+          )();
+        }
+
+        if (contextoAudio.state === "suspended") {
+          contextoAudio.resume();
+        }
+
         const oscilador = contextoAudio.createOscillator();
         const volumen = contextoAudio.createGain();
 
-        oscilador.connect(volumen);
-        volumen.connect(contextoAudio.destination);
-
         oscilador.type = "sine";
-        oscilador.frequency.value = 1800;
+        oscilador.frequency.value = 2000;
 
         volumen.gain.setValueAtTime(
-          0.15,
+          0.3,
           contextoAudio.currentTime
         );
 
         volumen.gain.exponentialRampToValueAtTime(
           0.001,
-          contextoAudio.currentTime + 0.12
+          contextoAudio.currentTime + 0.15
         );
 
+        oscilador.connect(volumen);
+        volumen.connect(contextoAudio.destination);
+
         oscilador.start();
-        oscilador.stop(contextoAudio.currentTime + 0.12);
+        oscilador.stop(contextoAudio.currentTime + 0.15);
 
       } catch (error) {
         console.log("Error de sonido:", error);
@@ -157,7 +166,7 @@
 
       if (activo) return;
 
-      // Activar audio mediante la pulsación del usuario
+      // Activar audio desde la pulsación del usuario
       try {
         contextoAudio = new (
           window.AudioContext ||
@@ -165,6 +174,9 @@
         )();
 
         await contextoAudio.resume();
+
+        // Pitido de prueba al abrir
+        pitido();
 
       } catch (error) {
         console.log("Audio no disponible:", error);
@@ -210,9 +222,11 @@
     async function codigoLeido(codigo) {
       if (codigosEnviados.has(codigo)) return;
 
-      // Evitar lecturas repetidas
       codigosEnviados.add(codigo);
       codigos.push(codigo);
+
+      // PITIDO INMEDIATO AL DETECTAR
+      pitido();
 
       document.getElementById("lista").innerText =
         codigos.map(function(c, i) {
@@ -220,8 +234,8 @@
         }).join("\n");
 
       document.getElementById("resultado").innerText =
-        "Enviando código " + codigo +
-        " a Google Sheets...";
+        "Código detectado: " + codigo +
+        "\nEnviando a Google Sheets...";
 
       const estanteria = document
         .getElementById("estanteria")
@@ -244,20 +258,15 @@
           body: datos
         });
 
-        // PITIDO TRAS ENVIAR EL REGISTRO
-        pitido();
-
         document.getElementById("resultado").innerText =
-          "Código enviado: " + codigo +
-          "\nEstantería: " + estanteria +
-          "\nPitido de confirmación.";
+          "Código leído: " + codigo +
+          "\nEnvío realizado a Google Sheets.";
 
       } catch (error) {
         document.getElementById("resultado").innerText =
           "Error al enviar el código: " + codigo +
           "\n" + error.message;
 
-        // Permitir reintentar si falla el envío
         codigosEnviados.delete(codigo);
       }
     }
