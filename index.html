@@ -18,7 +18,7 @@
 
     h2 { color: #174ea6; }
 
-    input, button {
+    input, button, select {
       width: 100%;
       box-sizing: border-box;
       padding: 15px;
@@ -27,7 +27,10 @@
       border-radius: 8px;
     }
 
-    input { border: 1px solid #ccc; }
+    input, select {
+      border: 1px solid #ccc;
+      background: white;
+    }
 
     button {
       border: none;
@@ -72,6 +75,11 @@
 
   <h2>GUANXE - ESCÁNER</h2>
 
+  <select id="modo">
+    <option value="registro">REGISTRAR PAQUETES</option>
+    <option value="cambio">CAMBIAR UBICACIÓN</option>
+  </select>
+
   <input id="estanteria"
     placeholder="Estantería de destino (ej. A3)">
 
@@ -88,7 +96,7 @@
   <div id="lector"></div>
 
   <div id="resultado">
-    Introduce la estantería y la clave.
+    Selecciona la operación, introduce la estantería y la clave.
   </div>
 
   <h3>Paquetes escaneados</h3>
@@ -181,6 +189,11 @@
 
       if (activo) return;
 
+      document.getElementById("estanteria").value = estanteria;
+
+      document.getElementById("modo").disabled = true;
+      document.getElementById("estanteria").disabled = true;
+
       try {
         contextoAudio = new (
           window.AudioContext ||
@@ -227,6 +240,9 @@
         );
 
       } catch (error) {
+        document.getElementById("modo").disabled = false;
+        document.getElementById("estanteria").disabled = false;
+
         mostrarResultado(
           "Error al abrir la cámara: " + error,
           "error"
@@ -271,7 +287,15 @@
         .getElementById("token")
         .value.trim();
 
+      const modo = document
+        .getElementById("modo")
+        .value;
+
       const id = crearIdentificador();
+
+      const descripcion = modo === "cambio"
+        ? "Cambio de ubicación"
+        : "Registro";
 
       codigos.push({
         codigo: codigo,
@@ -282,8 +306,10 @@
       actualizarLista();
 
       mostrarResultado(
-        "REGISTRANDO PAQUETE...\n" +
-        "GXP: " + gxp +
+        (modo === "cambio"
+          ? "CAMBIANDO UBICACIÓN..."
+          : "REGISTRANDO PAQUETE...") +
+        "\nGXP: " + gxp +
         "\nEstantería: " + estanteria,
         ""
       );
@@ -293,6 +319,7 @@
       datos.append("codigo", codigo);
       datos.append("estanteria", estanteria);
       datos.append("id", id);
+      datos.append("modo", modo);
 
       try {
         await fetch(URL_APPS_SCRIPT, {
@@ -301,7 +328,7 @@
           body: datos
         });
 
-        consultarResultado(id, codigo, gxp);
+        consultarResultado(id, codigo, gxp, modo);
 
       } catch (error) {
         actualizarEstado(codigo, "Error de envío");
@@ -331,7 +358,7 @@
     }
 
     // CONSULTAR RESPUESTA DE GOOGLE SHEETS
-    function consultarResultado(id, codigo, gxp) {
+    function consultarResultado(id, codigo, gxp, modo) {
       let intentos = 0;
       const maxIntentos = 20;
       const callback = "guanxeRespuesta_" + id;
@@ -365,7 +392,7 @@
             actualizarEstado(codigo, "Sin confirmación");
 
             mostrarResultado(
-              "NO SE HA PODIDO CONFIRMAR EL REGISTRO.\n" +
+              "NO SE HA PODIDO CONFIRMAR LA OPERACIÓN.\n" +
               "GXP: " + gxp +
               "\nComprueba Google Sheets.",
               "error"
@@ -403,14 +430,15 @@
         }
 
         limpiar();
-        procesarRespuesta(respuesta, codigo, gxp);
+        procesarRespuesta(respuesta, codigo, gxp, modo);
       };
 
       consultar();
     }
 
     // PROCESAR RESPUESTA
-    function procesarRespuesta(respuesta, codigo, gxp) {
+    function procesarRespuesta(respuesta, codigo, gxp, modo) {
+
       if (respuesta.estado === "registrado") {
         actualizarEstado(codigo, "Registrado");
 
@@ -419,6 +447,17 @@
           "GXP: " + gxp +
           "\nCódigo: " + codigo +
           "\nEstantería: " + (respuesta.estanteria || ""),
+          "correcto"
+        );
+
+      } else if (respuesta.estado === "cambiado") {
+        actualizarEstado(codigo, "Ubicación cambiada");
+
+        mostrarResultado(
+          "UBICACIÓN CAMBIADA CORRECTAMENTE\n" +
+          "GXP: " + gxp +
+          "\nEstantería anterior: " + respuesta.anterior +
+          "\nNueva estantería: " + respuesta.nueva,
           "correcto"
         );
 
@@ -434,11 +473,11 @@
         );
 
       } else {
-        actualizarEstado(codigo, "Error");
+        actualizarEstado(codigo, respuesta.mensaje || "Error");
 
         mostrarResultado(
-          "ERROR DE REGISTRO\n" +
-          (respuesta.mensaje || "No se pudo registrar el paquete."),
+          "NO SE HA PODIDO COMPLETAR LA OPERACIÓN\n" +
+          (respuesta.mensaje || "Comprueba los datos del paquete."),
           "error"
         );
 
@@ -482,6 +521,10 @@
       }
 
       activo = false;
+
+      document.getElementById("modo").disabled = false;
+      document.getElementById("estanteria").disabled = false;
+
       mostrarResultado("Cámara detenida.", "");
     }
   </script>
