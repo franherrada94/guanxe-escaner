@@ -166,7 +166,6 @@
 
       if (activo) return;
 
-      // Activar audio desde la pulsación del usuario
       try {
         contextoAudio = new (
           window.AudioContext ||
@@ -175,7 +174,6 @@
 
         await contextoAudio.resume();
 
-        // Pitido de prueba al abrir
         pitido();
 
       } catch (error) {
@@ -218,24 +216,48 @@
       }
     }
 
-    // REGISTRAR CADA CÓDIGO
+    // EXTRAER GXP DEL CÓDIGO DE BARRAS
+    function extraerGXP(codigo) {
+      if (!/^\d{29}$/.test(codigo)) {
+        return null;
+      }
+
+      const numeroGXP = codigo.substring(14, 20);
+
+      return "GXP" + numeroGXP;
+    }
+
+    // REGISTRAR CADA PAQUETE
     async function codigoLeido(codigo) {
       if (codigosEnviados.has(codigo)) return;
 
-      codigosEnviados.add(codigo);
-      codigos.push(codigo);
+      const gxp = extraerGXP(codigo);
 
-      // PITIDO INMEDIATO AL DETECTAR
+      if (!gxp) {
+        document.getElementById("resultado").innerText =
+          "CÓDIGO NO VÁLIDO\n" +
+          "Se esperaban 29 dígitos.\n" +
+          "Código leído: " + codigo;
+
+        pitido();
+        return;
+      }
+
+      codigosEnviados.add(codigo);
+      codigos.push({
+        codigo: codigo,
+        gxp: gxp
+      });
+
       pitido();
 
-      document.getElementById("lista").innerText =
-        codigos.map(function(c, i) {
-          return (i + 1) + ". " + c;
-        }).join("\n");
+      actualizarLista();
 
       document.getElementById("resultado").innerText =
-        "Código detectado: " + codigo +
-        "\nEnviando a Google Sheets...";
+        "Paquete detectado.\n" +
+        "GXP: " + gxp +
+        "\nCódigo: " + codigo +
+        "\nRegistrando en Google Sheets...";
 
       const estanteria = document
         .getElementById("estanteria")
@@ -259,16 +281,28 @@
         });
 
         document.getElementById("resultado").innerText =
-          "Código leído: " + codigo +
-          "\nEnvío realizado a Google Sheets.";
+          "Paquete enviado.\n" +
+          "GXP: " + gxp +
+          "\nEstantería: " + estanteria +
+          "\n\nEl navegador no puede confirmar si Google Sheets lo ha registrado.";
 
       } catch (error) {
         document.getElementById("resultado").innerText =
-          "Error al enviar el código: " + codigo +
+          "Error al enviar el paquete.\n" +
+          "Código: " + codigo +
           "\n" + error.message;
 
         codigosEnviados.delete(codigo);
       }
+    }
+
+    // ACTUALIZAR LISTA
+    function actualizarLista() {
+      document.getElementById("lista").innerText =
+        codigos.map(function(p, i) {
+          return (i + 1) + ". " + p.gxp +
+            "\n   Código: " + p.codigo;
+        }).join("\n\n");
     }
 
     // DETENER CÁMARA
