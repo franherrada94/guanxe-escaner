@@ -56,6 +56,7 @@
       border-radius: 8px;
       overflow-wrap: anywhere;
       white-space: pre-line;
+      font-weight: bold;
     }
 
     #lista {
@@ -65,6 +66,18 @@
       border-radius: 8px;
       overflow-wrap: anywhere;
       white-space: pre-line;
+    }
+
+    .correcto {
+      color: #137333;
+    }
+
+    .duplicado {
+      color: #b3261e;
+    }
+
+    .error {
+      color: #b06000;
     }
   </style>
 </head>
@@ -108,7 +121,7 @@
     let codigosEnviados = new Set();
     let contextoAudio = null;
 
-    // PITIDO CORTO
+    // PITIDO
     function pitido() {
       try {
         if (!contextoAudio) {
@@ -149,6 +162,23 @@
       }
     }
 
+    // MOSTRAR MENSAJE
+    function mostrarResultado(texto, clase) {
+      const elemento = document.getElementById("resultado");
+
+      elemento.className = clase || "";
+      elemento.innerText = texto;
+    }
+
+    // EXTRAER GXP
+    function extraerGXP(codigo) {
+      if (!/^\d{29}$/.test(codigo)) {
+        return null;
+      }
+
+      return "GXP" + codigo.substring(14, 20);
+    }
+
     // INICIAR CÁMARA
     async function iniciar() {
       const estanteria = document
@@ -173,7 +203,6 @@
         )();
 
         await contextoAudio.resume();
-
         pitido();
 
       } catch (error) {
@@ -207,57 +236,48 @@
 
         activo = true;
 
-        document.getElementById("resultado").innerText =
-          "Cámara activa. Escanea los paquetes.";
+        mostrarResultado(
+          "Cámara activa. Escanea los paquetes.",
+          ""
+        );
 
       } catch (error) {
-        document.getElementById("resultado").innerText =
-          "Error al abrir la cámara: " + error;
+        mostrarResultado(
+          "Error al abrir la cámara: " + error,
+          "error"
+        );
       }
     }
 
-    // EXTRAER GXP DEL CÓDIGO DE BARRAS
-    function extraerGXP(codigo) {
-      if (!/^\d{29}$/.test(codigo)) {
-        return null;
-      }
-
-      const numeroGXP = codigo.substring(14, 20);
-
-      return "GXP" + numeroGXP;
-    }
-
-    // REGISTRAR CADA PAQUETE
+    // ESCANEAR PAQUETE
     async function codigoLeido(codigo) {
-      if (codigosEnviados.has(codigo)) return;
-
       const gxp = extraerGXP(codigo);
 
       if (!gxp) {
-        document.getElementById("resultado").innerText =
-          "CÓDIGO NO VÁLIDO\n" +
-          "Se esperaban 29 dígitos.\n" +
-          "Código leído: " + codigo;
+        mostrarResultado(
+          "CÓDIGO NO VÁLIDO\nSe esperaban 29 dígitos.\nCódigo: " + codigo,
+          "error"
+        );
+
+        pitido();
+        return;
+      }
+
+      if (codigosEnviados.has(codigo)) {
+        mostrarResultado(
+          "PAQUETE YA ESCANEADO\n" +
+          "GXP: " + gxp +
+          "\nEste código ya se ha procesado en esta sesión.",
+          "duplicado"
+        );
 
         pitido();
         return;
       }
 
       codigosEnviados.add(codigo);
-      codigos.push({
-        codigo: codigo,
-        gxp: gxp
-      });
 
       pitido();
-
-      actualizarLista();
-
-      document.getElementById("resultado").innerText =
-        "Paquete detectado.\n" +
-        "GXP: " + gxp +
-        "\nCódigo: " + codigo +
-        "\nRegistrando en Google Sheets...";
 
       const estanteria = document
         .getElementById("estanteria")
@@ -267,11 +287,29 @@
         .getElementById("token")
         .value.trim();
 
+      const id = crearIdentificador();
+
+      codigos.push({
+        codigo: codigo,
+        gxp: gxp,
+        estado: "Enviando..."
+      });
+
+      actualizarLista();
+
+      mostrarResultado(
+        "REGISTRANDO PAQUETE...\n" +
+        "GXP: " + gxp +
+        "\nEstantería: " + estanteria,
+        ""
+      );
+
       const datos = new URLSearchParams();
 
       datos.append("token", token);
       datos.append("codigo", codigo);
       datos.append("estanteria", estanteria);
+      datos.append("id", id);
 
       try {
         await fetch(URL_APPS_SCRIPT, {
@@ -280,19 +318,152 @@
           body: datos
         });
 
-        document.getElementById("resultado").innerText =
-          "Paquete enviado.\n" +
-          "GXP: " + gxp +
-          "\nEstantería: " + estanteria +
-          "\n\nEl navegador no puede confirmar si Google Sheets lo ha registrado.";
+        consultarResultado(id, codigo, gxp);
 
       } catch (error) {
-        document.getElementById("resultado").innerText =
-          "Error al enviar el paquete.\n" +
-          "Código: " + codigo +
-          "\n" + error.message;
+        actualizarEstado(codigo, "Error de envío");
 
         codigosEnviados.delete(codigo);
+
+        mostrarResultado(
+          "ERROR DE ENVÍO\n" + error.message,
+          "error"
+        );
+
+        actualizarLista();
+      }
+    }
+
+    // IDENTIFICADOR ALEATORIO
+    function crearIdentificador() {
+      if (window.crypto && crypto.randomUUID) {
+        return crypto.randomUUID().replace(/-/g, "");
+      }
+
+      const valores = new Uint32Array(4);
+      crypto.getRandomValues(valores);
+
+      return Array.from(valores, function(v) {
+        return v.toString(16).padStart(8, "0");
+      }).join("");
+    }
+
+    // CONSULTAR RESPUESTA REAL DE GOOGLE SHEETS
+    function consultarResultado(id, codigo, gxp) {
+      let intentos = 0;
+      const maxIntentos = 20;
+
+      const callback = "guanxeRespuesta_" + id;
+
+      window[callback] = function(respuesta) {
+        delete window[callback];
+
+        const script = document.getElementById("consulta_" + id);
+
+        if (script) script.remove();
+
+        procesarRespuesta(respuesta, codigo, gxp);
+      };
+
+      function consultar() {
+        intentos++;
+
+        const parametros = new URLSearchParams();
+
+        parametros.append("modo", "resultado");
+        parametros.append("id", id);
+        parametros.append("callback", callback);
+
+        const script = document.createElement("script");
+
+        script.id = "consulta_" + id;
+        script.src = URL_APPS_SCRIPT + "?" + parametros.toString();
+
+        script.onerror = function() {
+          script.remove();
+
+          if (intentos < maxIntentos) {
+            setTimeout(consultar, 1000);
+          } else {
+            delete window[callback];
+
+            actualizarEstado(codigo, "Sin confirmación");
+
+            mostrarResultado(
+              "NO SE HA PODIDO CONFIRMAR EL REGISTRO.\n" +
+              "GXP: " + gxp +
+              "\nComprueba Google Sheets antes de volver a escanear.",
+              "error"
+            );
+
+            actualizarLista();
+          }
+        };
+
+        document.head.appendChild(script);
+      }
+
+      const esperar = setInterval(function() {
+        if (intentos >= maxIntentos ||
+            !window[callback]) {
+          clearInterval(esperar);
+        }
+      }, 1000);
+
+      consultar();
+    }
+
+    // PROCESAR RESPUESTA
+    function procesarRespuesta(respuesta, codigo, gxp) {
+      if (respuesta.estado === "registrado") {
+
+        actualizarEstado(codigo, "Registrado");
+
+        mostrarResultado(
+          "PAQUETE REGISTRADO\n" +
+          "GXP: " + gxp +
+          "\nCódigo: " + codigo +
+          "\nEstantería: " + respuesta.estanteria,
+          "correcto"
+        );
+
+      } else if (respuesta.estado === "duplicado") {
+
+        actualizarEstado(codigo, "Duplicado");
+
+        mostrarResultado(
+          "PAQUETE YA REGISTRADO\n" +
+          "GXP: " + gxp +
+          "\nCódigo: " + codigo +
+          "\nNo se ha creado otra fila.",
+          "duplicado"
+        );
+
+      } else {
+
+        actualizarEstado(codigo, "Error");
+
+        mostrarResultado(
+          "ERROR DE REGISTRO\n" +
+          (respuesta.mensaje || "No se pudo registrar el paquete."),
+          "error"
+        );
+
+        // Permitir reintentar después de corregir el problema.
+        codigosEnviados.delete(codigo);
+      }
+
+      actualizarLista();
+    }
+
+    // ACTUALIZAR ESTADO DE UN PAQUETE
+    function actualizarEstado(codigo, estado) {
+      const paquete = codigos.find(function(p) {
+        return p.codigo === codigo;
+      });
+
+      if (paquete) {
+        paquete.estado = estado;
       }
     }
 
@@ -301,7 +472,8 @@
       document.getElementById("lista").innerText =
         codigos.map(function(p, i) {
           return (i + 1) + ". " + p.gxp +
-            "\n   Código: " + p.codigo;
+            "\n   Código: " + p.codigo +
+            "\n   Estado: " + p.estado;
         }).join("\n\n");
     }
 
@@ -319,8 +491,7 @@
 
       activo = false;
 
-      document.getElementById("resultado").innerText =
-        "Cámara detenida.";
+      mostrarResultado("Cámara detenida.", "");
     }
   </script>
 
