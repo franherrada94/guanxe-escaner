@@ -74,6 +74,10 @@
   <input id="estanteria"
     placeholder="Estantería de destino (ej. A3)">
 
+  <input id="token"
+    type="password"
+    placeholder="Clave de seguridad GUANXE">
+
   <button onclick="iniciar()">ABRIR CÁMARA</button>
 
   <button id="detener" onclick="detener()">
@@ -83,7 +87,7 @@
   <div id="lector"></div>
 
   <div id="resultado">
-    Esperando escaneo...
+    Introduce la estantería y la clave.
   </div>
 
   <h3>Paquetes escaneados</h3>
@@ -93,17 +97,25 @@
   </div>
 
   <script>
+    const URL_APPS_SCRIPT =
+      "https://script.google.com/macros/s/AKfycbzYk4wQQ5G7nGNwQQNIF3w-N-F-xB5u-GNnWz1JWHohkoet6xSFlbQh_x3_SJtQuVACsQ/exec";
+
     let escaner = null;
     let activo = false;
     let codigos = [];
+    let codigosEnviados = new Set();
 
-    function iniciar() {
+    async function iniciar() {
       const estanteria = document
         .getElementById("estanteria")
+        .value.trim().toUpperCase();
+
+      const token = document
+        .getElementById("token")
         .value.trim();
 
-      if (!estanteria) {
-        alert("Introduce primero la estantería.");
+      if (!estanteria || !token) {
+        alert("Introduce la estantería y la clave de seguridad.");
         return;
       }
 
@@ -123,49 +135,88 @@
         Html5QrcodeSupportedFormats.CODABAR
       ];
 
-      escaner.start(
-        { facingMode: "environment" },
-        {
-          fps: 10,
-          qrbox: { width: 280, height: 150 },
-          formatsToSupport: formatos
-        },
-        codigoLeido,
-        function() {}
-      ).then(function() {
+      try {
+        await escaner.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            formatsToSupport: formatos
+          },
+          codigoLeido,
+          function() {}
+        );
+
         activo = true;
+
         document.getElementById("resultado").innerText =
-          "Cámara activa. Escanea un paquete.";
-      }).catch(function(error) {
+          "Cámara activa. Escanea los paquetes.";
+
+      } catch (error) {
         document.getElementById("resultado").innerText =
           "Error al abrir la cámara: " + error;
-      });
+      }
     }
 
-    function codigoLeido(codigo) {
-      if (codigos.includes(codigo)) return;
+    async function codigoLeido(codigo) {
+      if (codigosEnviados.has(codigo)) return;
 
+      codigosEnviados.add(codigo);
       codigos.push(codigo);
 
-      document.getElementById("resultado").innerText =
-        "Código leído: " + codigo;
-
-      document.getElementById("lista").innerHTML =
+      document.getElementById("lista").innerText =
         codigos.map(function(c, i) {
           return (i + 1) + ". " + c;
-        }).join("<br>");
-    }
+        }).join("\n");
 
-    function detener() {
-      if (!escaner || !activo) return;
+      document.getElementById("resultado").innerText =
+        "Enviando código " + codigo + " a Google Sheets...";
 
-      escaner.stop().then(function() {
-        escaner.clear();
-        activo = false;
+      const estanteria = document
+        .getElementById("estanteria")
+        .value.trim().toUpperCase();
+
+      const token = document
+        .getElementById("token")
+        .value.trim();
+
+      const datos = new URLSearchParams();
+
+      datos.append("token", token);
+      datos.append("codigo", codigo);
+      datos.append("estanteria", estanteria);
+
+      try {
+        await fetch(URL_APPS_SCRIPT, {
+          method: "POST",
+          mode: "no-cors",
+          body: datos
+        });
 
         document.getElementById("resultado").innerText =
-          "Cámara detenida.";
-      });
+          "Código enviado: " + codigo +
+          "\nLa respuesta de Google Sheets no se puede verificar desde el navegador.";
+
+      } catch (error) {
+        document.getElementById("resultado").innerText =
+          "Error al enviar el código: " + codigo +
+          "\n" + error.message;
+      }
+    }
+
+    async function detener() {
+      if (!escaner || !activo) return;
+
+      try {
+        await escaner.stop();
+        escaner.clear();
+      } catch (error) {
+        console.log(error);
+      }
+
+      activo = false;
+
+      document.getElementById("resultado").innerText =
+        "Cámara detenida.";
     }
   </script>
 
