@@ -16,9 +16,7 @@
       text-align: center;
     }
 
-    h2 {
-      color: #174ea6;
-    }
+    h2 { color: #174ea6; }
 
     input, button {
       width: 100%;
@@ -29,9 +27,7 @@
       border-radius: 8px;
     }
 
-    input {
-      border: 1px solid #ccc;
-    }
+    input { border: 1px solid #ccc; }
 
     button {
       border: none;
@@ -40,9 +36,7 @@
       font-weight: bold;
     }
 
-    #detener {
-      background: #b3261e;
-    }
+    #detener { background: #b3261e; }
 
     #lector {
       width: 100%;
@@ -68,17 +62,9 @@
       white-space: pre-line;
     }
 
-    .correcto {
-      color: #137333;
-    }
-
-    .duplicado {
-      color: #b3261e;
-    }
-
-    .error {
-      color: #b06000;
-    }
+    .correcto { color: #137333; }
+    .duplicado { color: #b3261e; }
+    .error { color: #b06000; }
   </style>
 </head>
 
@@ -165,7 +151,6 @@
     // MOSTRAR MENSAJE
     function mostrarResultado(texto, clase) {
       const elemento = document.getElementById("resultado");
-
       elemento.className = clase || "";
       elemento.innerText = texto;
     }
@@ -276,7 +261,6 @@
       }
 
       codigosEnviados.add(codigo);
-
       pitido();
 
       const estanteria = document
@@ -305,7 +289,6 @@
       );
 
       const datos = new URLSearchParams();
-
       datos.append("token", token);
       datos.append("codigo", codigo);
       datos.append("estanteria", estanteria);
@@ -322,7 +305,6 @@
 
       } catch (error) {
         actualizarEstado(codigo, "Error de envío");
-
         codigosEnviados.delete(codigo);
 
         mostrarResultado(
@@ -348,34 +330,28 @@
       }).join("");
     }
 
-    // CONSULTAR RESPUESTA REAL DE GOOGLE SHEETS
+    // CONSULTAR RESPUESTA DE GOOGLE SHEETS
     function consultarResultado(id, codigo, gxp) {
       let intentos = 0;
       const maxIntentos = 20;
-
       const callback = "guanxeRespuesta_" + id;
 
-      window[callback] = function(respuesta) {
+      function limpiar() {
         delete window[callback];
 
         const script = document.getElementById("consulta_" + id);
-
         if (script) script.remove();
-
-        procesarRespuesta(respuesta, codigo, gxp);
-      };
+      }
 
       function consultar() {
         intentos++;
 
         const parametros = new URLSearchParams();
-
         parametros.append("modo", "resultado");
         parametros.append("id", id);
         parametros.append("callback", callback);
 
         const script = document.createElement("script");
-
         script.id = "consulta_" + id;
         script.src = URL_APPS_SCRIPT + "?" + parametros.toString();
 
@@ -383,16 +359,15 @@
           script.remove();
 
           if (intentos < maxIntentos) {
-            setTimeout(consultar, 1000);
+            setTimeout(consultar, 800);
           } else {
-            delete window[callback];
-
+            limpiar();
             actualizarEstado(codigo, "Sin confirmación");
 
             mostrarResultado(
               "NO SE HA PODIDO CONFIRMAR EL REGISTRO.\n" +
               "GXP: " + gxp +
-              "\nComprueba Google Sheets antes de volver a escanear.",
+              "\nComprueba Google Sheets.",
               "error"
             );
 
@@ -403,12 +378,33 @@
         document.head.appendChild(script);
       }
 
-      const esperar = setInterval(function() {
-        if (intentos >= maxIntentos ||
-            !window[callback]) {
-          clearInterval(esperar);
+      window[callback] = function(respuesta) {
+        const script = document.getElementById("consulta_" + id);
+        if (script) script.remove();
+
+        if (respuesta.estado === "pendiente") {
+          if (intentos < maxIntentos) {
+            setTimeout(consultar, 800);
+          } else {
+            limpiar();
+            actualizarEstado(codigo, "Sin confirmación");
+
+            mostrarResultado(
+              "TIEMPO DE ESPERA AGOTADO\n" +
+              "GXP: " + gxp +
+              "\nComprueba Google Sheets.",
+              "error"
+            );
+
+            actualizarLista();
+          }
+
+          return;
         }
-      }, 1000);
+
+        limpiar();
+        procesarRespuesta(respuesta, codigo, gxp);
+      };
 
       consultar();
     }
@@ -416,19 +412,17 @@
     // PROCESAR RESPUESTA
     function procesarRespuesta(respuesta, codigo, gxp) {
       if (respuesta.estado === "registrado") {
-
         actualizarEstado(codigo, "Registrado");
 
         mostrarResultado(
           "PAQUETE REGISTRADO\n" +
           "GXP: " + gxp +
           "\nCódigo: " + codigo +
-          "\nEstantería: " + respuesta.estanteria,
+          "\nEstantería: " + (respuesta.estanteria || ""),
           "correcto"
         );
 
       } else if (respuesta.estado === "duplicado") {
-
         actualizarEstado(codigo, "Duplicado");
 
         mostrarResultado(
@@ -440,7 +434,6 @@
         );
 
       } else {
-
         actualizarEstado(codigo, "Error");
 
         mostrarResultado(
@@ -449,7 +442,6 @@
           "error"
         );
 
-        // Permitir reintentar después de corregir el problema.
         codigosEnviados.delete(codigo);
       }
 
@@ -490,7 +482,6 @@
       }
 
       activo = false;
-
       mostrarResultado("Cámara detenida.", "");
     }
   </script>
